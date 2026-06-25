@@ -1,0 +1,141 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: HCM-Gateway
+
+  cloud:
+    gateway:
+      discovery:
+        locator:
+          enabled: true
+          lower-case-service-id: true
+
+      # Default filters applied to every route
+      default-filters:
+        # Propagate the original Host header so downstream services
+        # can derive the tenant subdomain when needed
+        - PreserveHostHeader
+
+      routes:
+
+        # ── Auth Service ─────────────────────────────────────────────
+        # All auth paths are public or self-protecting; the JWT filter
+        # handles per-path whitelisting internally.
+        - id: HCM-Auth-Service
+          uri: lb://HCM-Auth-Service
+          predicates:
+            - Path=/api/auth/**
+          filters:
+            - StripPrefix=0
+
+        # ── Employee Service ─────────────────────────────────────────
+        - id: HCM-Employee-Service
+          uri: lb://HCM-Employee-Service
+          predicates:
+            - Path=/api/employee/**
+          filters:
+            - StripPrefix=0
+
+        # ── Attendance Service (future) ───────────────────────────────
+        - id: HCM-Attendance-Service
+          uri: lb://HCM-Attendance-Service
+          predicates:
+            - Path=/api/attendance/**
+          filters:
+            - StripPrefix=0
+
+        # ── Leave Service (future) ────────────────────────────────────
+        - id: HCM-Leave-Service
+          uri: lb://HCM-Leave-Service
+          predicates:
+            - Path=/api/leave/**
+          filters:
+            - StripPrefix=0
+
+        # ── Payroll Service ───────────────────────────────────────────
+        - id: HCM-Payroll-Service
+          uri: lb://HCM-Payroll-Service
+          predicates:
+            - Path=/api/payroll/**
+          filters:
+            - StripPrefix=0
+
+        - id: HCM-Recruitment-Service
+          uri: lb://HCM-Recruitment-Service
+          predicates:
+            - Path=/api/recruitment/**
+          filters:
+            - StripPrefix=0
+
+        - id: HCM-Performance-Service
+          uri: lb://HCM-Performance-Service
+          predicates:
+            - Path=/api/performance/**
+          filters:
+            - StripPrefix=0
+
+        - id: HCM-Notification-Service
+          uri: lb://HCM-Notification-Service
+          predicates:
+            - Path=/api/notifications/**
+          filters:
+            - StripPrefix=0
+
+        - id: HCM-Report-Service
+          uri: lb://HCM-Report-Service
+          predicates:
+            - Path=/api/reports/**
+          filters:
+            - StripPrefix=0
+
+        - id: HCM-Billing-Service
+          uri: lb://HCM-Billing-Service
+          predicates:
+            - Path=/api/billing/**
+          filters:
+            - StripPrefix=0
+
+        - id: HCM-Career-Page-API
+          uri: lb://HCM-Recruitment-Service
+          predicates:
+            - Path=/api/career/**
+          filters:
+            - StripPrefix=0
+
+# ── Eureka ────────────────────────────────────────────────────────────
+eureka:
+  client:
+    service-url:
+      defaultZone: http://localhost:8761/eureka/
+    fetch-registry: true
+    register-with-eureka: true
+  instance:
+    prefer-ip-address: true
+    instance-id: ${spring.application.name}:${server.port}
+
+# ── JWT / JWKS ────────────────────────────────────────────────────────
+# Direct URL avoids Eureka race-condition at startup where auth-service
+# may not yet be registered when the gateway's @PostConstruct runs.
+jwt:
+  jwks-uri: http://localhost:8082/api/auth/.well-known/jwks.json
+  jwks-refresh-interval-ms: 60000   # retry every 60 s so recovery is fast
+
+# ── Actuator ──────────────────────────────────────────────────────────
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,gateway
+  endpoint:
+    health:
+      show-details: always
+    gateway:
+      enabled: true
+
+# ── Logging ───────────────────────────────────────────────────────────
+logging:
+  level:
+    org.springframework.cloud.gateway: INFO
+    hcm.gateway: DEBUG
