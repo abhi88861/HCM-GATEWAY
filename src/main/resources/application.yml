@@ -105,10 +105,12 @@ spring:
             - StripPrefix=0
 
 # ── Eureka ────────────────────────────────────────────────────────────
+# Credentials embedded per Netflix client convention. Change EUREKA_PASSWORD
+# in every non-dev environment; the Eureka server rejects anonymous access.
 eureka:
   client:
     service-url:
-      defaultZone: http://localhost:8761/eureka/
+      defaultZone: http://${EUREKA_USERNAME:eureka}:${EUREKA_PASSWORD:eureka-dev-only-change-me}@localhost:8761/eureka/
     fetch-registry: true
     register-with-eureka: true
   instance:
@@ -121,6 +123,12 @@ eureka:
 jwt:
   jwks-uri: http://localhost:8082/api/auth/.well-known/jwks.json
   jwks-refresh-interval-ms: 60000   # retry every 60 s so recovery is fast
+
+# ── Platform domain (spec §3) ─────────────────────────────────────────
+# TenantResolutionFilter uses this to strip the platform suffix from the
+# Host header and cross-check against the JWT tenant_subdomain claim.
+platform:
+  base-domain: ${PLATFORM_BASE_DOMAIN:hcmplatform.com}
 
 # ── Actuator ──────────────────────────────────────────────────────────
 management:
