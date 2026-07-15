@@ -83,12 +83,32 @@ public class JwtAuthenticationFilter implements GlobalFilter, Ordered {
             "/*/actuator/**"
     );
 
+    /**
+     * Paths a SUSPENDED or EXPIRED tenant may still hit — logout / refresh
+     * (so the user isn't trapped), plus billing so they can renew or fix
+     * payment. Everything else returns 403 with a status-specific message.
+     */
+    private static final Set<String> RESTRICTED_STATUS_ALLOW = Set.of(
+            "/api/auth/tenant/logout",
+            "/api/auth/platform/logout",
+            "/api/auth/tenant/refresh",
+            "/api/auth/platform/refresh",
+            "/api/billing/**",
+            "/api/v1/billing/**",
+            "/api/v1/tenant/**"
+    );
+
+    private static final Set<String> BLOCKING_STATUSES = Set.of("SUSPENDED", "EXPIRED");
+
     private static final AntPathMatcher PATH_MATCHER = new AntPathMatcher();
 
     private final JwksKeyProvider jwksKeyProvider;
+    private final TokenRevocationCheck revocationCheck;
 
-    public JwtAuthenticationFilter(JwksKeyProvider jwksKeyProvider) {
+    public JwtAuthenticationFilter(JwksKeyProvider jwksKeyProvider,
+                                   TokenRevocationCheck revocationCheck) {
         this.jwksKeyProvider = jwksKeyProvider;
+        this.revocationCheck = revocationCheck;
     }
 
     @Override
@@ -143,30 +163,65 @@ public class JwtAuthenticationFilter implements GlobalFilter, Ordered {
             return reject(exchange, HttpStatus.UNAUTHORIZED, "Invalid token");
         }
 
-        // ── 5. Forward verified claims as trusted headers to downstream ─────────
-        //    Downstream services read these instead of re-parsing the JWT,
-        //    but they MUST NOT trust these headers unless they come from the gateway
-        //    (i.e., the downstream service's port must not be publicly exposed).
-        ServerHttpRequest enriched = exchange.getRequest().mutate()
-                .header("X-HCM-User-Id",          safeStr(claims.getSubject()))
-                .header("X-HCM-User-Email",        safeStr(claims.get("email",            String.class)))
-                .header("X-HCM-User-Full-Name",    safeStr(claims.get("full_name",         String.class)))
-                .header("X-HCM-User-Side",         safeStr(claims.get("side",              String.class)))
-                .header("X-HCM-Tenant-Id",         safeStr(claims.get("tenant_id",         String.class)))
-                .header("X-HCM-Tenant-Schema",     safeStr(claims.get("tenant_schema",     String.class)))
-                .header("X-HCM-Tenant-Subdomain",  safeStr(claims.get("tenant_subdomain",  String.class)))
-                .header("X-HCM-Tenant-Plan",       safeStr(claims.get("tenant_plan",       String.class)))
-                .header("X-HCM-Tenant-Status",     safeStr(claims.get("tenant_status",     String.class)))
-                .header("X-HCM-Roles",             joinList(claims.get("roles",            List.class)))
-                .build();
+        // ── 5. SRS §14 revocation check: reject stale tokens after logout-all
+        //       AND explicit JTI blacklist (e.g. impersonation session ended). ──
+        String userUuid = claims.getSubject();
+        Object tokenVerRaw = claims.get("token_ver");
+        Long tokenVer = tokenVerRaw instanceof Number n ? n.longValue() : null;
+        String jti = claims.getId();
 
-        return chain.filter(exchange.mutate().request(enriched).build());
+        // ── 6. Tenant-lifecycle gate: SRS §5 SUSPENDED / EXPIRED tenants can
+        //       only hit logout, refresh, and billing (renewal) endpoints. ──
+        String tenantStatus = claims.get("tenant_status", String.class);
+        if (tenantStatus != null && BLOCKING_STATUSES.contains(tenantStatus)
+                && !isAllowedForRestrictedStatus(path)) {
+            log.info("Rejected {} tenant access to {} — user {}", tenantStatus, path, userUuid);
+            return reject(exchange, HttpStatus.FORBIDDEN,
+                    "Tenant " + tenantStatus.toLowerCase() + " — renew subscription to continue");
+        }
+
+        ServerWebExchange finalExchange = exchange;
+        return revocationCheck.isRevoked(userUuid, tokenVer, jti)
+                .flatMap(revoked -> {
+                    if (Boolean.TRUE.equals(revoked)) {
+                        log.info("Rejected revoked token for user {} on {}", userUuid, path);
+                        return reject(finalExchange, HttpStatus.UNAUTHORIZED, "Session revoked");
+                    }
+
+                    // ── 7. Forward verified claims as trusted headers to downstream ─
+                    //    Downstream services read these instead of re-parsing the JWT,
+                    //    but they MUST NOT trust these headers unless they come from
+                    //    the gateway (downstream ports must not be publicly exposed).
+                    ServerHttpRequest enriched = finalExchange.getRequest().mutate()
+                            .header("X-HCM-User-Id",          safeStr(claims.getSubject()))
+                            .header("X-HCM-User-Email",        safeStr(claims.get("email",            String.class)))
+                            .header("X-HCM-User-Full-Name",    safeStr(claims.get("full_name",         String.class)))
+                            .header("X-HCM-User-Side",         safeStr(claims.get("side",              String.class)))
+                            .header("X-HCM-Tenant-Id",         safeStr(claims.get("tenant_id",         String.class)))
+                            .header("X-HCM-Tenant-Schema",     safeStr(claims.get("tenant_schema",     String.class)))
+                            .header("X-HCM-Tenant-Subdomain",  safeStr(claims.get("tenant_subdomain",  String.class)))
+                            .header("X-HCM-Tenant-Plan",       safeStr(claims.get("tenant_plan",       String.class)))
+                            .header("X-HCM-Tenant-Status",     safeStr(claims.get("tenant_status",     String.class)))
+                            .header("X-HCM-Roles",             joinList(claims.get("roles",            List.class)))
+                            .build();
+
+                    return chain.filter(finalExchange.mutate().request(enriched).build());
+                });
     }
 
     // ── helpers ────────────────────────────────────────────────────────────────
 
     private boolean isPublicPath(String path) {
         for (String pattern : PUBLIC_PATHS) {
+            if (PATH_MATCHER.match(pattern, path)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean isAllowedForRestrictedStatus(String path) {
+        for (String pattern : RESTRICTED_STATUS_ALLOW) {
             if (PATH_MATCHER.match(pattern, path)) {
                 return true;
             }

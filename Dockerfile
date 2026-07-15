@@ -1,4 +1,4 @@
-FROM eclipse-temurin:17-jre-alpine
+FROM eclipse-temurin:21-jre-alpine
 LABEL maintainer="HCM Platform <support@hcmplatform.com>"
 WORKDIR /app
 COPY target/*.jar app.jar

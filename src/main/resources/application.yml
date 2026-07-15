@@ -1,108 +1,135 @@
 server:
-  port: 8080
+  port: 8070
 
 spring:
   application:
     name: HCM-Gateway
-
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      timeout: 500ms       # SRS §14 token_ver lookup must not stall request path
   cloud:
     gateway:
-      discovery:
-        locator:
-          enabled: true
-          lower-case-service-id: true
+      server:
+        webflux:
+          discovery:
+            locator:
+              enabled: true
+              lower-case-service-id: true
 
-      # Default filters applied to every route
-      default-filters:
-        # Propagate the original Host header so downstream services
-        # can derive the tenant subdomain when needed
-        - PreserveHostHeader
+          # Default filters applied to every route
+          default-filters:
+            # Propagate the original Host header so downstream services
+            # can derive the tenant subdomain when needed
+            - PreserveHostHeader
 
-      routes:
+          routes:
 
-        # ── Auth Service ─────────────────────────────────────────────
-        # All auth paths are public or self-protecting; the JWT filter
-        # handles per-path whitelisting internally.
-        - id: HCM-Auth-Service
-          uri: lb://HCM-Auth-Service
-          predicates:
-            - Path=/api/auth/**
-          filters:
-            - StripPrefix=0
+            # ── Auth Service ─────────────────────────────────────────
+            # All auth paths are public or self-protecting; the JWT filter
+            # handles per-path whitelisting internally.
+            - id: HCM-Auth-Service
+              uri: lb://HCM-Auth-Service
+              predicates:
+                - Path=/api/auth/**
+              filters:
+                - StripPrefix=0
 
-        # ── Employee Service ─────────────────────────────────────────
-        - id: HCM-Employee-Service
-          uri: lb://HCM-Employee-Service
-          predicates:
-            - Path=/api/employee/**
-          filters:
-            - StripPrefix=0
+            # ── Employee Service ─────────────────────────────────────
+            - id: HCM-Employee-Service
+              uri: lb://HCM-Employee-Service
+              predicates:
+                - Path=/api/employee/**
+              filters:
+                - StripPrefix=0
+            - id: HCM-Employee-Service-v1
+              uri: lb://HCM-Employee-Service
+              predicates:
+                - Path=/api/v1/employees/**
+              filters:
+                - StripPrefix=0
+            # SRS §28 master data + §36 canonical lookup paths — served by employee-service.
+            - id: HCM-Master-Data
+              uri: lb://HCM-Employee-Service
+              predicates:
+                - Path=/api/v1/master/**,/api/v1/departments/**,/api/v1/designations/**,/api/v1/branches/**,/api/v1/teams/**,/api/v1/bands/**,/api/v1/grades/**,/api/v1/levels/**,/api/v1/document-types/**,/api/v1/asset-types/**,/api/v1/employment-types/**,/api/v1/job-types/**,/api/v1/holidays/**,/api/v1/holiday-types/**,/api/v1/managers/**,/api/v1/skills/**
+              filters:
+                - StripPrefix=0
 
-        # ── Attendance Service (future) ───────────────────────────────
-        - id: HCM-Attendance-Service
-          uri: lb://HCM-Attendance-Service
-          predicates:
-            - Path=/api/attendance/**
-          filters:
-            - StripPrefix=0
+            # ── Attendance Service ───────────────────────────────────
+            - id: HCM-Attendance-Service
+              uri: lb://HCM-Attendance-Service
+              predicates:
+                - Path=/api/attendance/**,/api/v1/attendance/**
+              filters:
+                - StripPrefix=0
 
-        # ── Leave Service (future) ────────────────────────────────────
-        - id: HCM-Leave-Service
-          uri: lb://HCM-Leave-Service
-          predicates:
-            - Path=/api/leave/**
-          filters:
-            - StripPrefix=0
+            # ── Leave Service ────────────────────────────────────────
+            - id: HCM-Leave-Service
+              uri: lb://HCM-Leave-Service
+              predicates:
+                - Path=/api/leave/**,/api/v1/leave/**
+              filters:
+                - StripPrefix=0
 
-        # ── Payroll Service ───────────────────────────────────────────
-        - id: HCM-Payroll-Service
-          uri: lb://HCM-Payroll-Service
-          predicates:
-            - Path=/api/payroll/**
-          filters:
-            - StripPrefix=0
+            # ── Payroll Service ──────────────────────────────────────
+            - id: HCM-Payroll-Service
+              uri: lb://HCM-Payroll-Service
+              predicates:
+                - Path=/api/payroll/**,/api/v1/payroll/**
+              filters:
+                - StripPrefix=0
 
-        - id: HCM-Recruitment-Service
-          uri: lb://HCM-Recruitment-Service
-          predicates:
-            - Path=/api/recruitment/**
-          filters:
-            - StripPrefix=0
+            - id: HCM-Recruitment-Service
+              uri: lb://HCM-Recruitment-Service
+              predicates:
+                - Path=/api/recruitment/**,/api/v1/recruitment/**
+              filters:
+                - StripPrefix=0
 
-        - id: HCM-Performance-Service
-          uri: lb://HCM-Performance-Service
-          predicates:
-            - Path=/api/performance/**
-          filters:
-            - StripPrefix=0
+            - id: HCM-Performance-Service
+              uri: lb://HCM-Performance-Service
+              predicates:
+                - Path=/api/performance/**,/api/v1/performance/**
+              filters:
+                - StripPrefix=0
 
-        - id: HCM-Notification-Service
-          uri: lb://HCM-Notification-Service
-          predicates:
-            - Path=/api/notifications/**
-          filters:
-            - StripPrefix=0
+            - id: HCM-Notification-Service
+              uri: lb://HCM-Notification-Service
+              predicates:
+                - Path=/api/notifications/**,/api/v1/notifications/**
+              filters:
+                - StripPrefix=0
 
-        - id: HCM-Report-Service
-          uri: lb://HCM-Report-Service
-          predicates:
-            - Path=/api/reports/**
-          filters:
-            - StripPrefix=0
+            - id: HCM-Report-Service
+              uri: lb://HCM-Report-Service
+              predicates:
+                - Path=/api/reports/**,/api/v1/reports/**
+              filters:
+                - StripPrefix=0
 
-        - id: HCM-Billing-Service
-          uri: lb://HCM-Billing-Service
-          predicates:
-            - Path=/api/billing/**
-          filters:
-            - StripPrefix=0
+            - id: HCM-Billing-Service
+              uri: lb://HCM-Billing-Service
+              predicates:
+                - Path=/api/billing/**,/api/v1/billing/**,/api/v1/tenant/**
+              filters:
+                - StripPrefix=0
 
-        - id: HCM-Career-Page-API
-          uri: lb://HCM-Recruitment-Service
-          predicates:
-            - Path=/api/career/**
-          filters:
-            - StripPrefix=0
+            # ── Dashboard Service ────────────────────────────────────
+            - id: HCM-Dashboard-Service
+              uri: lb://HCM-Dashboard-Service
+              predicates:
+                - Path=/api/dashboard/**,/api/v1/dashboard/**
+              filters:
+                - StripPrefix=0
+
+            - id: HCM-Career-Page-API
+              uri: lb://HCM-Recruitment-Service
+              predicates:
+                - Path=/api/career/**
+              filters:
+                - StripPrefix=0
 
 # ── Eureka ────────────────────────────────────────────────────────────
 # Credentials embedded per Netflix client convention. Change EUREKA_PASSWORD
@@ -140,7 +167,7 @@ management:
     health:
       show-details: always
     gateway:
-      enabled: true
+      access: unrestricted
 
 # ── Logging ───────────────────────────────────────────────────────────
 logging:

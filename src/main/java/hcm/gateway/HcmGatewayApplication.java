@@ -12,7 +12,6 @@ public class HcmGatewayApplication {
 
 	public static void main(String[] args) {
 		SpringApplication.run(HcmGatewayApplication.class, args);
-		System.out.println("Gateway");
 	}
 
 }
